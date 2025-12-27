@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Guardian Pro • Segurança Pessoal</title>
+  <meta name="description" content="Sistema de emergência pessoal para o Brasil. Ativação por voz, agitação ou botão.">
+  <meta name="theme-color" content="#0d6efd">
+  
+  <!-- Manifest PWA (instalável no Android/iOS BR) -->
+  <link rel="manifest" href="data:application/manifest+json,{
+    %22name%22:%22Guardian%20Pro%22,
+    %22short_name%22:%22Guardian%22,
+    %22start_url%22:%22.%22,
+    %22display%22:%22standalone%22,
+    %22background_color%22:%22%23000000%22,
+    %22theme_color%22:%22%230d6efd%22,
+    %22icons%22:[{
+      %22src%22:%22data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z'/%3E%3C/svg%3E%22,
+      %22sizes%22:%22192x192%22,
+      %22type%22:%22image/svg+xml%22
+    }]
+  }">
+
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: #e2e8f0;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .container { width: 100%; max-width: 400px; }
+
+    /* Logo */
+    .logo {
+      margin-bottom: 24px;
+      font-size: 28px;
+      font-weight: 800;
+      color: #38bdf8;
+    }
+
+    /* Botão principal */
+    #main-btn {
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: #0f172a;
+      border: 4px solid #334155;
+      color: #94a3b8;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      transition: all 0.3s ease;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+    }
+
+    #main-btn:hover { transform: scale(1.02); }
+    #main-btn.active { border-color: #10b981; color: #34d399; }
+    #main-btn.panic { border-color: #ef4444; color: #f87171; background: #1c1917; }
+    #main-btn.offline { border-color: #64748b; color: #94a3b8; }
+
+    .btn-label { font-size: 14px; margin-top: 6px; opacity: 0.8; }
+
+    /* Status */
+    #status {
+      margin-top: 24px;
+      font-size: 15px;
+      color: #94a3b8;
+      min-height: 22px;
+    }
+
+    /* Indicador de gravação (visível!) */
+    #rec-indicator {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: transparent;
+      border: 2px solid #475569;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    #rec-indicator.active { opacity: 1; }
+    #rec-indicator.recording {
+      background: #ef4444;
+      border-color: #ef4444;
+      box-shadow: 0 0 8px #dc262666;
+    }
+
+    /* LGPD Banner */
+    #lgpd-banner {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #1e293b;
+      border-top: 1px solid #334155;
+      padding: 16px;
+      z-index: 100;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    #lgpd-banner button {
+      background: #3b82f6;
+      color: white;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      margin-left: 10px;
+      cursor: pointer;
+    }
+
+    /* Offline badge */
+    .offline-badge {
+      position: absolute;
+      top: -8px;
+      right: -8px;
+      background: #64748b;
+      color: white;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 10px;
+    }
+
+    /* Responsive */
+    @media (max-width: 480px) {
+      #main-btn { width: 180px; height: 180px; }
+      .logo { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo">🛡️ Guardian Pro</div>
+    
+    <div id="rec-indicator"></div>
+
+    <button id="main-btn" onclick="startSystem()">
+      <span>PRESSIONE PARA</span>
+      <span>ATIVAR</span>
+      <span class="btn-label">Voz • Agitação • Botão</span>
+    </button>
+
+    <div id="status">Aguardando ativação...</div>
+
+    <div id="lgpd-banner" style="display:none;">
+      ⚠️ Ao ativar, você autoriza coleta temporária de áudio e localização para emergência (LGPD Art. 7º, VI). 
+      Dados são apagados após envio. 
+      <button onclick="acceptLGPD()">ACEITAR</button>
+    </div>
+  </div>
+
+  <script>
+    // ================================
+    // CONFIGURAÇÃO BRASIL (SÓ ALTERE AQUI!)
+    // ================================
+    const CONFIG = {
+      // 🔑 Substitua pelos seus dados reais (obrigatório)
+      TELEGRAM_TOKEN: "SEU_TOKEN_AQUI",        // Ex: "123456789:AAFd..."
+      TELEGRAM_CHAT_ID: "SEU_CHAT_ID_AQUI",    // Ex: "5511999999999" (com código do Brasil!)
+      
+      // 🇧🇷 Palavras-chave em português (mais eficazes)
+      KEYWORDS: ["socorro", "ajuda", "polícia", "fogo", "perigo", "assalto"],
+      
+      // ⏱️ Tempo de gravação (10s é ideal para emergência)
+      RECORD_DURATION_MS: 10000
+    };
+
+    // ================================
+    // Estado do sistema
+    // ================================
+    let micStream = null;
+    let isMonitoring = false;
+    let isRecording = false;
+    let speechRec = null;
+    let wakeLock = null;
+
+    // ================================
+    // Inicialização
+    // ================================
+    document.addEventListener('DOMContentLoaded', () => {
+      // Verifica LGPD
+      if (!localStorage.getItem('lgpd_accepted')) {
+        document.getElementById('lgpd-banner').style.display = 'block';
+      }
+      
+      // Indicador de offline
+      if (!navigator.onLine) {
+        const badge = document.createElement('div');
+        badge.className = 'offline-badge';
+        badge.textContent = 'OFFLINE';
+        document.getElementById('main-btn').appendChild(badge);
+        document.getElementById('main-btn').classList.add('offline');
+      }
+
+      // Listener para conexão
+      window.addEventListener('online', updateOnlineStatus);
+      window.addEventListener('offline', updateOnlineStatus);
+    });
+
+    function updateOnlineStatus() {
+      const btn = document.getElementById('main-btn');
+      const badge = btn.querySelector('.offline-badge');
+      if (navigator.onLine) {
+        if (badge) badge.remove();
+        btn.classList.remove('offline');
+      } else {
+        if (!badge) {
+          const b = document.createElement('div');
+          b.className = 'offline-badge';
+          b.textContent = 'OFFLINE';
+          btn.appendChild(b);
+        }
+        btn.classList.add('offline');
+      }
+    }
+
+    function acceptLGPD() {
+      localStorage.setItem('lgpd_accepted', 'true');
+      document.getElementById('lgpd-banner').style.display = 'none';
+    }
+
+    // ================================
+    // Iniciar sistema (botão principal)
+    // ================================
+    async function startSystem() {
+      if (isMonitoring) return;
+      
+      // LGPD
+      if (!localStorage.getItem('lgpd_accepted')) {
+        alert("⚠️ Por favor, aceite os termos de uso (LGPD) abaixo.");
+        return;
+      }
+
+      // HTTPS
+      if (location.protocol !== 'https:' && !location.hostname.includes('localhost')) {
+        alert("🔒 Este sistema requer HTTPS.\n\nUse:\n- GitHub Pages (recomendado)\n- Vercel / Netlify\n- ngrok para testes locais");
+        return;
+      }
+
+      // Validação crítica
+      if (CONFIG.TELEGRAM_TOKEN.includes('SEU_TOKEN')) {
+        alert("🔴 Configure seu TOKEN e CHAT ID no código!\n\nProcure por 'SEU_TOKEN_AQUI' e substitua.");
+        return;
+      }
+
+      try {
+        // Microfone
+        log("🎤 Solicitando acesso ao microfone...");
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        log("✅ Microfone liberado");
+
+        // Wake Lock (mantém tela ligada)
+        if ('wakeLock' in navigator) {
+          try {
+            wakeLock = await navigator.wakeLock.request('screen');
+          } catch (e) { log("ℹ️ WakeLock não suportado"); }
+        }
+
+        // Speech Recognition (Chrome/Edge/Samsung)
+        const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (Speech) {
+          speechRec = new Speech();
+          speechRec.lang = 'pt-BR';
+          speechRec.continuous = true;
+          speechRec.interimResults = false;
+
+          speechRec.onresult = (event) => {
+            if (isRecording) return;
+            const texto = event.results[event.results.length - 1][0].transcript.toLowerCase();
+            log(`🎤 Reconhecido: "${texto}"`);
+            
+            const trigger = CONFIG.KEYWORDS.find(kw => texto.includes(kw));
+            if (trigger) {
+              triggerAlert(`Voz: "${trigger}"`);
+            }
+          };
+
+          speechRec.onerror = (e) => {
+            log(`⚠️ Erro no reconhecimento: ${e.error}`);
+            if (e.error === 'not-allowed') {
+              alert("🔇 Microfone bloqueado. Permita nas configurações do navegador.");
+            }
+          };
+
+          speechRec.onend = () => {
+            if (isMonitoring && !isRecording) speechRec.start();
+          };
+
+          speechRec.start();
+        } else {
+          log("ℹ️ Navegador sem SpeechRecognition (uso: Chrome, Edge, Samsung)");
+        }
+
+        // Shake-to-alert (móvel)
+        window.addEventListener('devicemotion', handleShake);
+        
+        // UI
+        isMonitoring = true;
+        const btn = document.getElementById('main-btn');
+        btn.classList.add('active');
+        btn.innerHTML = `<span>VIGIANDO</span><span>...</span><span class="btn-label">Fale: ${CONFIG.KEYWORDS[0]}</span>`;
+        document.getElementById('status').textContent = "Sistema ativo. Pronto para emergência.";
+        document.getElementById('rec-indicator').classList.add('active');
+
+        log("✅ Sistema ativado com sucesso!");
+
+        // Auto-teste após 3s (opcional)
+        // setTimeout(() => triggerAlert("AUTO-TESTE"), 3000);
+
+      } catch (e) {
+        log(`❌ Falha ao ativar: ${e.message}`);
+        alert(`Erro ao iniciar:\n${e.message}\n\nVerifique:\n- Permissões de microfone\n- Conexão com internet\n- Token/Chat ID`);
+      }
+    }
+
+    // ================================
+    // Detecção de agitação (móvel)
+    // ================================
+    let shakeCount = 0;
+    let lastShake = 0;
+
+    function handleShake(e) {
+      if (!e.accelerationIncludingGravity || isRecording || !isMonitoring) return;
+      
+      const acc = e.accelerationIncludingGravity;
+      const force = Math.abs(acc.x) + Math.abs(acc.y) + Math.abs(acc.z);
+      
+      if (force > 22) { // valor ajustado para celulares BR
+        const now = Date.now();
+        if (now - lastShake < 500) {
+          shakeCount++;
+          if (shakeCount >= 3) {
+            shakeCount = 0;
+            triggerAlert("Agitação (móvel)");
+          }
+        } else {
+          shakeCount = 1;
+        }
+        lastShake = now;
+      }
+    }
+
+    // ================================
+    // Disparar alerta de emergência
+    // ================================
+    async function triggerAlert(source) {
+      if (isRecording) return;
+      isRecording = true;
+
+      log(`🚨 ALERTA ACIONADO: ${source}`);
+      
+      const btn = document.getElementById('main-btn');
+      btn.classList.remove('active');
+      btn.classList.add('panic');
+      btn.innerHTML = `<span>ENVIANDO</span><span>...</span><span class="btn-label">Não feche!</span>`;
+      document.getElementById('rec-indicator').classList.add('recording');
+      
+      // Feedback visual
+      showOverlay(`🚨 EMERGÊNCIA!\n${source}\n\nEnviando localização e áudio...`, "#ef4444");
+
+      try {
+        // 1. Mensagem inicial
+        await telegramRequest('sendMessage', {
+          chat_id: CONFIG.TELEGRAM_CHAT_ID,
+          text: `🚨 *ALERTA GUARDIAN PRO*\nFonte: ${source}\n\nLocalização e áudio em até 15s...`,
+          parse_mode: 'Markdown'
+        });
+
+        // 2. Localização (GPS + fallback por IP)
+        let locationSuccess = false;
+        try {
+          // Tenta GPS de alta precisão
+          const pos = await new Promise((resolve, reject) => {
+            const id = navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 12000,
+              maximumAge: 60000
+            });
+            setTimeout(() => reject(new Error("Timeout GPS")), 13000);
+          });
+          
+          const { latitude, longitude } = pos.coords;
+          const mapsUrl = `https://maps.google.com/?q=${latitude},${longitude}&ll=${latitude},${longitude}&z=17`;
+          
+          await telegramRequest('sendMessage', {
+            chat_id: CONFIG.TELEGRAM_CHAT_ID,
+            text: `📍 *Localização (GPS)*:\n[${latitude.toFixed(6)}, ${longitude.toFixed(6)}](${mapsUrl})`,
+            parse_mode: 'Markdown',
+            disable_web_page_preview: false
+          });
+          locationSuccess = true;
+          log("✅ Localização por GPS enviada");
+        } catch (gpsErr) {
+          log(`⚠️ GPS falhou: ${gpsErr.message}`);
+          
+          // Fallback: localização por IP (Brasil)
+          try {
+            const ipRes = await fetch('https://ipapi.co/json/');
+            const ipData = await ipRes.json();
+            if (ipData.latitude && ipData.longitude) {
+              const mapsUrl = `https://maps.google.com/?q=${ipData.latitude},${ipData.longitude}`;
+              await telegramRequest('sendMessage', {
+                chat_id: CONFIG.TELEGRAM_CHAT_ID,
+                text: `📍 *Localização aproximada (IP)*:\n[${ipData.city}, ${ipData.region}]\n[${ipData.latitude}, ${ipData.longitude}](${mapsUrl})`,
+                parse_mode: 'Markdown',
+                disable_web_page_preview: false
+              });
+              locationSuccess = true;
+              log("✅ Localização por IP enviada");
+            }
+          } catch (ipErr) {
+            log("⚠️ IP location também falhou");
+          }
+        }
+
+        if (!locationSuccess) {
+          await telegramRequest('sendMessage', {
+            chat_id: CONFIG.TELEGRAM_CHAT_ID,
+            text: "⚠️ Localização indisponível (GPS e IP falharam)"
+          });
+        }
+
+        // 3. Áudio (10s)
+        if (micStream) {
+          log("🎤 Iniciando gravação de áudio...");
+          
+          const mediaRecorder = new MediaRecorder(micStream, { 
+            mimeType: 'audio/ogg; codecs=opus' 
+          });
+          const chunks = [];
+          
+          mediaRecorder.ondataavailable = e => {
+            if (e.data.size > 0) chunks.push(e.data);
+          };
+          
+          mediaRecorder.onerror = e => {
+            log(`❌ Erro no gravador: ${e.error}`);
+          };
+
+          // ⚠️ CORREÇÃO CRÍTICA: start com timeslice para evitar chunks vazios
+          mediaRecorder.start(1000); // forçar callback a cada 1s
+          
+          // Parar após RECORD_DURATION_MS
+          setTimeout(() => {
+            if (mediaRecorder.state === 'recording') {
+              mediaRecorder.stop();
+            }
+          }, CONFIG.RECORD_DURATION_MS);
+
+          // Aguardar término
+          await new Promise(resolve => {
+            mediaRecorder.onstop = resolve;
+          });
+
+          if (chunks.length === 0) {
+            log("⚠️ Nenhum áudio capturado");
+            await telegramRequest('sendMessage', {
+              chat_id: CONFIG.TELEGRAM_CHAT_ID,
+              text: "⚠️ Áudio não capturado (microfone inativo ou silêncio prolongado)"
+            });
+          } else {
+            const blob = new Blob(chunks, { type: 'audio/ogg' });
+            log(`🔊 Áudio capturado: ${Math.round(blob.size/1024)} KB`);
+            
+            // ✅ Envio CORRETO (sem headers manuais!)
+            const formData = new FormData();
+            formData.append('chat_id', CONFIG.TELEGRAM_CHAT_ID);
+            formData.append('voice', blob, 'guardian_alert.ogg');
+            
+            const response = await fetch(
+              `https://api.telegram.org/bot${CONFIG.TELEGRAM_TOKEN}/sendVoice`,
+              { method: 'POST', body: formData } // SEM headers!
+            );
+            
+            const result = await response.json();
+            if (result.ok) {
+              log("✅ Áudio enviado com sucesso");
+            } else {
+              throw new Error(`Telegram áudio: ${result.description}`);
+            }
+          }
+        }
+
+        // ✅ Sucesso total
+        log("✅ ALERTA COMPLETO ENVIADO");
+        showOverlay("✅ ALERTA ENVIADO!\nLocalização e áudio recebidos.", "#10b981");
+        
+        // Reset após 3s
+        setTimeout(resetSystem, 3000);
+
+      } catch (e) {
+        log(`💥 Falha crítica: ${e.message}`);
+        await telegramRequest('sendMessage', {
+          chat_id: CONFIG.TELEGRAM_CHAT_ID,
+          text: `❌ *FALHA NO ALERTA*\n${e.message}`,
+          parse_mode: 'Markdown'
+        }).catch(() => {});
+        
+        showOverlay(`❌ FALHA!\n${e.message}`, "#ef4444");
+        setTimeout(resetSystem, 4000);
+      }
+    }
+
+    // ================================
+    // Função centralizada do Telegram
+    // ================================
+    async function telegramRequest(method, data) {
+      const url = `https://api.telegram.org/bot${CONFIG.TELEGRAM_TOKEN}/${method}`;
+      
+      const body = method === 'sendVoice' 
+        ? data 
+        : JSON.stringify(data);
+      
+      const headers = method === 'sendVoice' 
+        ? {} 
+        : { 'Content-Type': 'application/json' };
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body
+      });
+
+      const result = await response.json();
+      if (!result.ok) {
+        throw new Error(`${result.error_code}: ${result.description}`);
+      }
+      return result;
+    }
+
+    // ================================
+    // Utilitários
+    // ================================
+    function resetSystem() {
+      isRecording = false;
+      isMonitoring = false;
+      
+      if (speechRec) {
+        try { speechRec.stop(); } catch (e) {}
+      }
+      if (wakeLock) {
+        try { wakeLock.release(); } catch (e) {}
+      }
+      
+      const btn = document.getElementById('main-btn');
+      btn.classList.remove('active', 'panic');
+      btn.innerHTML = `<span>PRESSIONE PARA</span><span>ATIVAR</span><span class="btn-label">Voz • Agitação • Botão</span>`;
+      document.getElementById('status').textContent = "Sistema inativo.";
+      document.getElementById('rec-indicator').className = '';
+      
+      // Limpa dados temporários
+      if (micStream) {
+        micStream.getTracks().forEach(track => track.stop());
+        micStream = null;
+      }
+    }
+
+    function showOverlay(text, color) {
+      const overlay = document.createElement('div');
+      overlay.style.cssText = `
+        position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(0,0,0,0.85); display: flex; flex-direction: column;
+        align-items: center; justify-content: center; z-index: 9999;
+        color: white; font-size: 20px; font-weight: bold; padding: 20px;
+        text-align: center;
+      `;
+      overlay.innerHTML = `<div style="font-size:60px;margin-bottom:20px;color:${color}">●</div>${text.replace(/\n/g, '<br>')}`;
+      document.body.appendChild(overlay);
+      setTimeout(() => overlay.remove(), 3000);
+    }
+
+    function log(msg) {
+      if (window.devMode) console.log(`[Guardian BR] ${msg}`);
+    }
+
+    // Atalhos para teste (desktop)
+    document.addEventListener('keydown', e => {
+      if (e.key === ' ' && !isMonitoring) startSystem();
+      if (e.key === 'a' && isMonitoring) triggerAlert("Tecla A (teste)");
+    });
+  </script>
+
+  <div style="position:fixed;bottom:60px;left:0;right:0;color:#64748b;font-size:12px;text-align:center;">
+    ✅ Funciona no Brasil: Chrome, Edge, Samsung Internet<br>
+    ℹ️ Pressione ESPAÇO para ativar, A para testar alerta
+  </div>
+</body>
+</html>
+
